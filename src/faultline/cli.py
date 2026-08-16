@@ -116,6 +116,9 @@ def main() -> None:
     analyze_parser.add_argument(
         "--offline", action="store_true", help="Run in deterministic offline mode with FakeGeminiProvider"
     )
+    analyze_parser.add_argument(
+        "--live", action="store_true", help="Opt in to live provider cascade: GEMINI (primary) -> OPENROUTER (tertiary). Requires GEMINI_API_KEY or OPENROUTER_API_KEY in environment when used."
+    )
     analyze_parser.add_argument("--json", action="store_true", help="Output raw JSON analysis")
     analyze_parser.add_argument("--output-file", type=str, help="Save report output to file")
 
@@ -134,8 +137,20 @@ def main() -> None:
 
     if args.command == "analyze" or args.command is None:
         scenario_id = getattr(args, "scenario", "cache_invalidation_lag")
-        # Always use deterministic offline provider (FakeGeminiProvider). Remove dependency on GEMINI_API_KEY.
-        provider = FakeGeminiProvider()
+        # Provider selection: default to deterministic offline provider unless --live is explicitly requested.
+        use_offline_flag = getattr(args, "offline", False)
+        use_live_flag = getattr(args, "live", False) or os.getenv("FAULTLINE_LIVE", "").lower() in ("1", "true", "yes")
+
+        if use_offline_flag:
+            provider: LLMProviderProtocol = FakeGeminiProvider()
+        elif use_live_flag:
+            # Opt-in live mode: instantiate GeminiProvider with any configured env keys.
+            gemini_key = os.getenv("GEMINI_API_KEY")
+            openrouter_key = os.getenv("OPENROUTER_API_KEY")
+            provider = GeminiProvider(api_key=gemini_key, openrouter_api_key=openrouter_key)
+        else:
+            provider = FakeGeminiProvider()
+
         policy = PolicyEngine()
         repo = ScenarioRepository()
         orchestrator = IncidentOrchestrator(provider=provider, policy=policy, scenario_repo=repo)

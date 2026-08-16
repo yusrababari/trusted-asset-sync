@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from faultline.diagnostics import DiagnosticService, EvidenceLedger, ScenarioRepository
-from faultline.gemini import GeminiProvider, LLMProviderProtocol
+from faultline.gemini import FakeGeminiProvider, LLMProviderProtocol
 from faultline.models import (
     AdvantageDimension,
     AnalysisResult,
@@ -79,7 +79,8 @@ class IncidentOrchestrator:
     ) -> None:
         self.policy = policy or PolicyEngine()
         self.scenario_repo = scenario_repo or ScenarioRepository()
-        self.provider = provider or GeminiProvider()
+        # Default to deterministic offline provider when no provider is supplied.
+        self.provider = provider or FakeGeminiProvider()
         self.max_rounds = max_rounds
         self.max_tool_attempts = max_tool_attempts
         self.analysis_deadline_seconds = analysis_deadline_seconds

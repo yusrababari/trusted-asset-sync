@@ -238,16 +238,22 @@ Faultline does not trust its own generated report simply because the pipeline pr
 
 If the structured result disagrees with the fixed rules, the report is rejected. This gate lives in `ReportValidator` (`src/faultline/validation.py`).
 
-### Model setup: three-tier live cascade + deterministic offline mode
+### Model setup: deterministic offline by default, explicit opt-in for live providers
 
-Faultline uses a resilient, three-tier live provider cascade with bounded retries and exponential backoff, plus an explicit deterministic offline mode:
+Faultline ships with a deterministic offline provider (FakeGeminiProvider) that runs all diagnostics and reasoning without any external API keys. This mode is the default for local development and CI to keep runs hermetic and predictable.
 
-- **Live Tier 1 (Primary)**: `gemini-3.7-flash` (or `GEMINI_MODEL`) via Google GenAI SDK.
+If live AI reasoning is desired, opt in explicitly:
+
+- CLI: pass the --live flag to the analyze command (e.g. `python -m faultline.cli analyze --live`).
+- Server: set the environment variable `FAULTLINE_LIVE=1` before starting the app to enable the live provider cascade.
+
+When live mode is enabled, Faultline attempts a three-tier cascade:
+
+- **Live Tier 1 (Primary)**: `gemini-3.7-flash` (or `GEMINI_MODEL`) via Google GenAI SDK (requires `GEMINI_API_KEY`).
 - **Live Tier 2 (Gemini Fallback)**: `gemini-3.6-flash` (or `GEMINI_FALLBACK_MODEL`) if the primary model encounters rate limits (429), capacity issues (503), or transient network timeouts.
 - **Live Tier 3 (OpenRouter Fallback)**: `google/gemini-2.0-flash-001` (or `OPENROUTER_FALLBACK_MODEL`) via OpenRouter's OpenAI-compatible API (`OPENROUTER_API_KEY`) if Google Gemini endpoints are unreachable or quota-exhausted.
-- **Deterministic Offline Mode**: Built-in deterministic reasoning provider (`FakeGeminiProvider`) for hermetic CI builds, local development, and zero-credential assessment when API keys are omitted.
 
-**Session stickiness:** When a live fallback tier succeeds, subsequent diagnostic and narrative calls in that investigation session stay on the working provider to eliminate retry latency.
+If no API keys are present when live mode is enabled, the provider will gracefully fall back to the deterministic offline provider; live mode is always an explicit opt-in.
 
 **Strict error sanitization:** Secrets, API keys, and authorization headers are never logged or returned in error payloads. Non-transient client errors (such as 400 Bad Request or 401 Unauthorized) fail fast without triggering invalid fallbacks.
 
@@ -323,14 +329,18 @@ python -m pip install -U pip
 # Install the package and runtime dependencies
 python -m pip install -e .
 
-# (Optional) Export live API keys
-export GEMINI_API_KEY="your-gemini-key"          # Primary (3.7) & Secondary (3.6)
-export OPENROUTER_API_KEY="your-openrouter-key"  # Tertiary fallback
+# (Optional) Export live API keys (only needed if you opt into live mode)
+# Example: export GEMINI_API_KEY="your-gemini-key"          # Primary (3.7) & Secondary (3.6)
+# Example: export OPENROUTER_API_KEY="your-openrouter-key"  # Tertiary fallback
 
-# Run an offline analysis from the command line (uses the built-in deterministic provider if no keys are set)
-python -m faultline.cli analyze --offline --scenario cache_invalidation_lag
+# Run an offline analysis from the command line (deterministic offline mode — default)
+python -m faultline.cli analyze --scenario cache_invalidation_lag
 
-# Start the backend API server
+# To run with live AI providers, opt in explicitly:
+# CLI: python -m faultline.cli analyze --live --scenario cache_invalidation_lag
+# Server: FAULTLINE_LIVE=1 python -m uvicorn faultline.app:app --host 0.0.0.0 --port 8000
+
+# Start the backend API server (offline/deterministic mode by default)
 python -m uvicorn faultline.app:app --host 0.0.0.0 --port 8000
 
 # In a separate terminal, start the React frontend
