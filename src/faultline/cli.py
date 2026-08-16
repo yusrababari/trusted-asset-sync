@@ -134,13 +134,8 @@ def main() -> None:
 
     if args.command == "analyze" or args.command is None:
         scenario_id = getattr(args, "scenario", "cache_invalidation_lag")
-        api_key = os.getenv("GEMINI_API_KEY")
-        use_offline = getattr(args, "offline", False) or os.getenv("FAULTLINE_OFFLINE", "").lower() in ("true", "1")
-        provider: LLMProviderProtocol
-        if use_offline or not api_key:
-            provider = FakeGeminiProvider()
-        else:
-            provider = GeminiProvider(api_key=api_key)
+        # Always use deterministic offline provider (FakeGeminiProvider). Remove dependency on GEMINI_API_KEY.
+        provider = FakeGeminiProvider()
         policy = PolicyEngine()
         repo = ScenarioRepository()
         orchestrator = IncidentOrchestrator(provider=provider, policy=policy, scenario_repo=repo)

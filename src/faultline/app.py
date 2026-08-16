@@ -56,16 +56,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     existing_provider = getattr(app.state, "provider", None)
     if existing_provider is None:
-        gemini_key = os.getenv("GEMINI_API_KEY")
-        openrouter_key = os.getenv("OPENROUTER_API_KEY")
-        is_offline = os.getenv("FAULTLINE_OFFLINE", "").lower() in ("1", "true", "yes")
-        provider: LLMProviderProtocol
-        if (gemini_key or openrouter_key) and os.getenv("FAULTLINE_ENV") != "test" and not is_offline:
-            provider = GeminiProvider(api_key=gemini_key, openrouter_api_key=openrouter_key)
-        else:
-            logger.info("Starting in deterministic offline mode with FakeGeminiProvider.")
-            provider = FakeGeminiProvider()
-        app.state.provider = provider
+        # Always use the deterministic offline provider (FakeGeminiProvider).
+        # This removes any runtime dependency on GEMINI_API_KEY / OPENROUTER_API_KEY.
+        logger.info("Starting in deterministic offline mode with FakeGeminiProvider.")
+        app.state.provider = FakeGeminiProvider()
 
     if not hasattr(app.state, "orchestrator") or app.state.orchestrator is None:
         app.state.orchestrator = IncidentOrchestrator(
@@ -102,43 +96,23 @@ app.add_middleware(
 @app.get("/health")
 def health_check() -> dict[str, Any]:
     """Health check endpoint indicating server readiness and provider configuration."""
-    api_key_configured = bool(os.getenv("GEMINI_API_KEY"))
-    openrouter_key_configured = bool(os.getenv("OPENROUTER_API_KEY"))
+    # Always report deterministic offline provider mode: nothing requires live API keys.
     provider = getattr(app.state, "provider", None)
-    model_name = provider.primary_model if provider else "unknown"
-    fallback_name = getattr(provider, "fallback_model", None) if provider else None
-    openrouter_model = getattr(provider, "openrouter_model", None) if provider else None
-    discovered = getattr(provider, "discovered_accessible", True) if provider else True
-    model_resolution_status = (
-        getattr(provider, "model_resolution_status", "verified" if discovered else "unavailable")
-        if provider
-        else "offline"
-    )
-
-    if api_key_configured and isinstance(provider, GeminiProvider):
-        mode = "live_gemini"
-    elif openrouter_key_configured and isinstance(provider, GeminiProvider):
-        mode = "live_openrouter"
-    else:
-        mode = "deterministic_fake"
-
-    analysis_ready = (mode == "deterministic_fake") or (
-        model_resolution_status in ("verified", "fallback_active", "openrouter_standby")
-    )
+    model_name = getattr(provider, "primary_model", "offline-deterministic-fake") if provider else "offline-deterministic-fake"
 
     return {
         "status": "healthy",
         "service": "faultline",
         "version": "0.1.0",
-        "analysis_ready": analysis_ready,
-        "gemini_configured": api_key_configured,
-        "openrouter_configured": openrouter_key_configured,
-        "provider_mode": mode,
+        "analysis_ready": True,
+        "gemini_configured": False,
+        "openrouter_configured": False,
+        "provider_mode": "deterministic_fake",
         "runtime_model": model_name,
-        "fallback_model": fallback_name,
-        "openrouter_model": openrouter_model if openrouter_key_configured else None,
-        "discovered_accessible": discovered,
-        "model_resolution_status": model_resolution_status,
+        "fallback_model": None,
+        "openrouter_model": None,
+        "discovered_accessible": False,
+        "model_resolution_status": "offline_deterministic",
     }
 
 
