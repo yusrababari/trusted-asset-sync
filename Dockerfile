@@ -3,7 +3,7 @@ FROM node:22-alpine AS frontend-builder
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
-RUN npm ci
+RUN npm ci --silent
 
 COPY frontend/ ./
 RUN npm run build
@@ -17,16 +17,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000 \
     HOST=0.0.0.0
 
-# Install uv package manager
-COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /bin/uv
-
-# Copy project definition, lockfile, and source
-COPY pyproject.toml README.md uv.lock ./
+# Copy project files and source
+COPY pyproject.toml README.md ./
 COPY src/ /app/src/
 COPY data/ /app/data/
 
-# Install package and dependencies strictly governed by uv.lock
-RUN uv sync --frozen --no-dev
+# Install build tools and the package using pip (no external 'uv' tool required)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential gcc libssl-dev libffi-dev \
+    && python -m pip install --upgrade pip setuptools wheel \
+    && python -m pip install --no-cache-dir . \
+    && apt-get remove -y build-essential gcc libssl-dev libffi-dev \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy built frontend assets
 COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
@@ -34,8 +37,6 @@ COPY --from=frontend-builder /app/frontend/dist /app/frontend/dist
 # Create and switch to non-root user
 RUN useradd -u 1000 -m appuser && chown -R appuser:appuser /app
 USER appuser
-
-ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 8000
 
